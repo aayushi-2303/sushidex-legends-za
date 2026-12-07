@@ -88,6 +88,21 @@
   }
   .seg button[aria-pressed="true"] { background: #fff; color: var(--ink); box-shadow: 0 1px 2px rgba(0,0,0,.08); font-weight: 600; }
   .seg button .n { color: var(--faint); font-weight: 500; margin-left: 3px; font-variant-numeric: tabular-nums; }
+  .typebar { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 1px 0 2px; }
+  .typebar::-webkit-scrollbar { display: none; }
+  .typebar .lab { font-size: 13px; color: var(--muted); margin-right: 2px; white-space: nowrap; }
+  .tchip {
+    border: 1px solid #cbd3c7; background: #fff; border-radius: 99px; padding: 4px 10px 4px 8px; font-size: 12.5px; flex: none;
+    display: inline-flex; align-items: center; gap: 6px; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s;
+  }
+  .tchip i { width: 9px; height: 9px; border-radius: 50%; background: var(--c); display: block; }
+  .tchip .n { color: var(--faint); font-variant-numeric: tabular-nums; }
+  .tchip:hover { border-color: var(--c); }
+  .tchip[aria-pressed="true"] { background: var(--c); border-color: var(--c); color: #fff; font-weight: 600; }
+  .tchip[aria-pressed="true"] i { background: #fff; }
+  .tchip[aria-pressed="true"] .n { color: rgba(255,255,255,.8); }
+  .tchip:disabled { opacity: .4; cursor: default; border-color: #cbd3c7; }
+  .types i.hit { box-shadow: 0 0 0 1.5px #fff, 0 0 0 3px var(--c); }
   .sort { display: flex; align-items: center; gap: 6px; font-size: 13.5px; color: var(--muted); }
   .sort select { padding: 7px 8px; border: 1px solid #cbd3c7; border-radius: 8px; background: #fff; }
 
@@ -229,6 +244,7 @@
     .stats { gap: 16px; }
     .stat b { font-size: 20px; }
     .seg button { padding: 7px 9px; }
+    .typebar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 1px 12px 2px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 </style>
@@ -257,7 +273,7 @@
   <div class="wrap">
     <label class="search" id="searchWrap">
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" type="search" placeholder="Search by nickname or Pokémon…" autocomplete="off" aria-label="Search by nickname or Pokémon">
+      <input id="q" type="search" placeholder="Search by nickname, Pokémon or type…" autocomplete="off" aria-label="Search by nickname, Pokémon or type">
       <button class="clear" id="clear" type="button" aria-label="Clear search">✕</button>
     </label>
     <div class="seg" role="group" aria-label="Filter">
@@ -272,6 +288,7 @@
         <option value="nat">National Dex #</option>
       </select>
     </label>
+    <div class="typebar" id="typeBar" role="group" aria-label="Filter by type"></div>
   </div>
 </div>
 
@@ -282,6 +299,7 @@
     <div>
       <p>Tap a Pokémon to mark it as caught or evolved. Tapping a later stage ticks the earlier ones too; tap a ticked stage again to undo it.</p>
       <p>In Legends: Z-A nothing evolves automatically: once the condition is met, pick <b>Evolve</b> from the party menu.</p>
+      <p>Type search and the type buttons show a Pokémon if any stage of its line has that type (Fletchling shows up under Fire because Fletchinder and Talonflame are Fire-type).</p>
       <p>Your check-offs are saved in this browser on this device.</p>
     </div>
     <div class="tools">
@@ -303,9 +321,10 @@ const TYPE_COLORS = {normal:'#9fa19f',fire:'#e62829',water:'#2980ef',electric:'#
 const S = DATA.species;
 const rows = DATA.rows.map((r, i) => {
   const ids = r.stages.flat();
+  const types = new Set(ids.flatMap(id => S[id].t));
   return Object.assign({}, r, {
-    key: r.nick + '|' + ids.join('-'), idx: i, ids,
-    q: (norm(r.nick) + ' ' + ids.map(id => S[id].q).join(' ')),
+    key: r.nick + '|' + ids.join('-'), idx: i, ids, types,
+    q: (norm(r.nick) + ' ' + ids.map(id => S[id].q).join(' ') + ' ' + [...types].join(' ')),
   });
 });
 
@@ -325,7 +344,9 @@ function phase(r) { const l = st(r).lvl; return l === 0 ? 'catch' : l >= r.stage
 function picked(r, si) { const stage = r.stages[si]; if (stage.length === 1) return stage[0]; const p = st(r).pick; return stage.includes(p) ? p : null; }
 
 /* ---------- UI state ---------- */
-let filter = 'all', sortBy = 'lum', query = '';
+let filter = 'all', sortBy = 'lum', query = '', typeF = '';
+const ALL_TYPES = Object.keys(TYPE_COLORS).filter(t => rows.some(r => r.types.has(t)));
+const cap = s => s[0].toUpperCase() + s.slice(1);
 try { sortBy = localStorage.getItem(KEY + ':sort') || 'lum'; } catch (e) {}
 document.getElementById('sort').value = sortBy;
 
@@ -342,7 +363,7 @@ function shortHow(how) {
   if (/friendship/i.test(how)) return 'Friendship';
   return how;
 }
-function typeDots(id) { return '<span class="types">' + S[id].t.map(t => `<i style="background:${TYPE_COLORS[t]}" title="${t[0].toUpperCase() + t.slice(1)}"></i>`).join('') + '</span>'; }
+function typeDots(id) { return '<span class="types">' + S[id].t.map(t => `<i${t === typeF ? ' class="hit"' : ''} style="background:${TYPE_COLORS[t]};--c:${TYPE_COLORS[t]}" title="${cap(t)}"></i>`).join('') + '</span>'; }
 const ARROW = '<svg width="22" height="14" viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M1 7h19M14 1l6 6-6 6"/></svg>';
 
 function monBtn(r, si, id, on, isNext) {
@@ -423,13 +444,18 @@ function render() {
   const q = norm(query.trim());
   const terms = q.split(/\s+/).filter(Boolean);
   const matching = rows.filter(r => terms.every(t => r.q.includes(t)));
-  const count = f => matching.filter(r => f === 'all' || phase(r) === f).length;
+  const count = f => matching.filter(r => (f === 'all' || phase(r) === f) && (!typeF || r.types.has(typeF))).length;
   document.getElementById('nAll').textContent = count('all');
   document.getElementById('nCatch').textContent = count('catch');
   document.getElementById('nEvolve').textContent = count('evolve');
   document.getElementById('nDone').textContent = count('done');
 
-  const visible = matching.filter(r => filter === 'all' || phase(r) === filter);
+  document.getElementById('typeBar').innerHTML = '<span class="lab">Type</span>' + ALL_TYPES.map(t => {
+    const n = matching.filter(r => r.types.has(t)).length;
+    return `<button type="button" class="tchip" data-t="${t}" style="--c:${TYPE_COLORS[t]}" aria-pressed="${t === typeF}"${n || t === typeF ? '' : ' disabled'}><i></i>${cap(t)}<span class="n">${n}</span></button>`;
+  }).join('');
+
+  const visible = matching.filter(r => (filter === 'all' || phase(r) === filter) && (!typeF || r.types.has(typeF)));
   const num = r => S[r.stages[0][0]][sortBy];
   const cmp = (a, b) => num(a) - num(b) || a.nick.localeCompare(b.nick);
   const active = visible.filter(r => !isDone(r)).sort(cmp);
@@ -437,7 +463,8 @@ function render() {
 
   let h = '';
   if (!visible.length) {
-    h = `<div class="empty"><b>No matches</b>${query ? 'Nothing in your list matches “' + esc(query.trim()) + '”.' : 'Nothing in this view yet.'}</div>`;
+    const bits = [query.trim() ? '“' + esc(query.trim()) + '”' : '', typeF ? cap(typeF) + ' type' : ''].filter(Boolean).join(' + ');
+    h = `<div class="empty"><b>No matches</b>${bits ? 'Nothing in your list matches ' + bits + '.' : 'Nothing in this view yet.'}</div>`;
   } else {
     if (active.length) h += `<div class="section-label">${filter === 'all' ? 'In progress' : filter === 'catch' ? 'To catch' : 'To evolve'} · ${active.length}</div><div class="list">${active.map(rowHTML).join('')}</div>`;
     if (finished.length) h += `<div class="section-label">Completed · ${finished.length}</div><div class="list">${finished.map(rowHTML).join('')}</div>`;
@@ -515,6 +542,12 @@ document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
   filter = b.dataset.f;
   document.querySelectorAll('.seg button').forEach(x => x.setAttribute('aria-pressed', x === b));
   render();
+});
+document.getElementById('typeBar').addEventListener('click', e => {
+  const b = e.target.closest('.tchip'); if (!b || b.disabled) return;
+  typeF = typeF === b.dataset.t ? '' : b.dataset.t;
+  render();
+  const again = document.querySelector(`.tchip[data-t="${b.dataset.t}"]`); if (again && e.detail === 0) again.focus();
 });
 document.getElementById('sort').onchange = e => { sortBy = e.target.value; try { localStorage.setItem(KEY + ':sort', sortBy); } catch (_) {} render(); };
 
