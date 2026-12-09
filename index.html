@@ -388,10 +388,13 @@
       <button type="button" data-f="evolve" aria-pressed="false">To evolve<span class="n" id="nEvolve"></span></button>
       <button type="button" data-f="done" aria-pressed="false">Done<span class="n" id="nDone"></span></button>
     </div>
-    <label class="sort">Order
+    <label class="sort">Sort by
       <select id="sort">
-        <option value="lum">Lumiose Dex #</option>
-        <option value="nat">National Dex #</option>
+        <option value="lum">Dex number</option>
+        <option value="nat">National Dex number</option>
+        <option value="nick">Alphabetical: nickname</option>
+        <option value="mon">Alphabetical: Pokémon name</option>
+        <option value="status">Status</option>
       </select>
     </label>
     <div class="typebar" id="typeBar" role="group" aria-label="Filter by type"></div>
@@ -508,7 +511,9 @@ function picked(r, si) { const stage = r.stages[si]; if (stage.length === 1) ret
 
 /* ---------- UI state ---------- */
 let filter = 'all', sortBy = 'lum', query = '', typeF = '';
+const SORTS = ['lum', 'nat', 'nick', 'mon', 'status'];
 try { sortBy = localStorage.getItem(KEY + ':sort') || 'lum'; } catch (e) {}
+if (!SORTS.includes(sortBy)) sortBy = 'lum';
 document.getElementById('sort').value = sortBy;
 
 /* ---------- shared bits ---------- */
@@ -627,17 +632,29 @@ function render() {
   }).join('');
 
   const visible = matching.filter(r => (filter === 'all' || phase(r) === filter) && (!typeF || r.types.has(typeF)));
-  const num = r => S[r.root][sortBy];
-  const cmp = (a, b) => num(a) - num(b) || a.nick.localeCompare(b.nick);
-  const active = visible.filter(r => !isDone(r)).sort(cmp);
+  // completed rows always go to the bottom, whatever the sort
+  const byNick = (a, b) => a.nick.localeCompare(b.nick, undefined, { sensitivity: 'base' });
+  const byDex = (a, b) => S[a.root].lum - S[b.root].lum || byNick(a, b);
+  const cmp = {
+    lum: byDex,
+    nat: (a, b) => S[a.root].nat - S[b.root].nat || byNick(a, b),
+    nick: (a, b) => byNick(a, b) || byDex(a, b),
+    mon: (a, b) => S[a.root].n.localeCompare(S[b.root].n) || byNick(a, b),
+    status: byDex,
+  }[sortBy];
   const finished = visible.filter(isDone).sort(cmp);
+  // Status sort: in progress (something caught) first, then not started
+  const groups = sortBy === 'status'
+    ? [['In progress', visible.filter(r => phase(r) === 'evolve').sort(cmp)],
+       ['Not started', visible.filter(r => phase(r) === 'catch').sort(cmp)]]
+    : [[filter === 'all' ? 'Not finished yet' : filter === 'catch' ? 'To catch' : 'To evolve', visible.filter(r => !isDone(r)).sort(cmp)]];
 
   let h = '';
   if (!visible.length) {
     const bits = [query.trim() ? '“' + esc(query.trim()) + '”' : '', typeF ? cap(typeF) + ' type' : ''].filter(Boolean).join(' + ');
     h = `<div class="empty"><b>No matches</b>${bits ? 'Nothing in your list matches ' + bits + '.' : 'Nothing in this view yet.'}</div>`;
   } else {
-    if (active.length) h += `<div class="section-label">${filter === 'all' ? 'In progress' : filter === 'catch' ? 'To catch' : 'To evolve'} · ${active.length}</div><div class="list">${active.map(rowHTML).join('')}</div>`;
+    for (const [label, list] of groups) if (list.length) h += `<div class="section-label">${label} · ${list.length}</div><div class="list">${list.map(rowHTML).join('')}</div>`;
     if (finished.length) h += `<div class="section-label">Completed · ${finished.length}</div><div class="list">${finished.map(rowHTML).join('')}</div>`;
   }
   document.getElementById('out').innerHTML = h;
