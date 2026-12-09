@@ -591,7 +591,7 @@ function statusChip(r) {
   const p = phase(r), lvl = st(r).lvl, n = r.stages.length;
   if (p === 'catch') return '<span class="status catch">Not caught</span>';
   if (p === 'done') return '<span class="status done">✓ Complete</span>';
-  return `<span class="status evolve">Stage ${lvl} of ${n}</span>`;
+  return '';
 }
 
 function rowHTML(r) {
