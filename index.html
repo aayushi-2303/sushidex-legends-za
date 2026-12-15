@@ -129,7 +129,7 @@
   .dex small { color: var(--faint); font-size: 11.5px; }
 
   .who { padding: 14px 10px 14px 6px; min-width: 0; }
-  .nick { font-size: 18px; font-weight: 700; line-height: 1.2; word-break: break-word; }
+  .nick { font-size: 18px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; word-break: normal; min-width: 0; }
   .tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 7px; }
   .g {
     display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 700; padding: 2px 8px 2px 6px; border-radius: 99px;
@@ -179,6 +179,9 @@
     color: #7c4dff; background: #fff; border: 1.5px solid #d6c8ff; border-radius: 5px; padding: 0 4px;
   }
   .mon.mega.on { border-color: #b69cfb; background: #f6f2ff; }
+  .status.megachip { background: #f1ebff; color: #7c4dff; }
+  .mega-opt { margin-top: 9px; padding-top: 8px; border-top: 1px dashed #cfe9b4; }
+  .mega-opt .ml { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; font-weight: 700; color: #7c4dff; margin-bottom: 3px; }
   .mon.mega.on .tick { background: #7c4dff; border-color: #7c4dff; }
   .mon.upnext { border-color: #9fb59a; }
   .mon.upnext .tick { border-color: #9fb59a; }
@@ -234,6 +237,8 @@
     border: 1px solid transparent; background: none; color: var(--faint); border-radius: 8px; padding: 3px 7px; cursor: pointer; font-size: 12.5px;
   }
   .editb:hover, .editb:focus-visible { border-color: #cbd3c7; background: #fff; color: var(--ink); }
+  .editb span { display: none; }
+  .editb svg { width: 15px; height: 15px; }
   .clashchip { font: inherit; font-size: 12px; font-weight: 600; border: 0; border-radius: 99px; padding: 2px 8px; background: #ffe9dc; color: #b4480b; cursor: pointer; }
   .clashchip:hover { background: #ffdcc7; }
   .g.N { background: #eef1ec; color: var(--muted); padding-left: 8px; }
@@ -417,7 +422,7 @@
     <div>
       <p>Tap a Pokémon to mark it as caught or evolved. Tapping a later stage ticks the earlier ones too; tap a ticked stage again to undo it.</p>
       <p>In Legends: Z-A nothing evolves automatically: once the condition is met, pick <b>Evolve</b> from the party menu.</p>
-      <p>Lines that can Mega Evolve end with their <b>Mega</b> (base game only). Give the Pokémon its Mega Stone to hold and Mega Evolve it in battle; tick the Mega once you've done it. A line with a Mega counts as complete once the Mega is ticked.</p>
+      <p>Lines that can Mega Evolve end with their <b>Mega</b> (base game only). Give the Pokémon its Mega Stone to hold and Mega Evolve it in battle; tick the Mega once you've done it. Megas are optional: a line counts as complete at its final evolution either way.</p>
       <p>Type search and the type buttons show a Pokémon if any stage of its line has that type (Fletchling shows up under Fire because Fletchinder and Talonflame are Fire-type).</p>
       <p>Use <b>Edit</b> on anyone to give them a different Pokémon from the Lumiose Pokédex. If it clashes with someone else's, they show up in the same window so you can change theirs too.</p>
       <p>Your check-offs and edits are saved in this browser on this device, and both are included in backups.</p>
@@ -533,8 +538,9 @@ function effStages(r) {
   if (last.length > 1 && s.lvl >= n && last.includes(s.picks[n - 1])) opts = opts.filter(m => S[m].of === s.picks[n - 1]);
   return opts.length ? r.stages.concat([opts]) : r.stages;
 }
-function isDone(r) { return st(r).lvl >= effStages(r).length; }
-function phase(r) { const l = st(r).lvl; return l === 0 ? 'catch' : l >= effStages(r).length ? 'done' : 'evolve'; }
+function isDone(r) { return st(r).lvl >= r.stages.length; }   // Megas are optional
+function megaDone(r) { const e = effStages(r); return e.length > r.stages.length && st(r).lvl >= e.length; }
+function phase(r) { const l = st(r).lvl; return l === 0 ? 'catch' : l >= r.stages.length ? 'done' : 'evolve'; }
 function picked(r, si, stages) { const stage = (stages || effStages(r))[si]; if (stage.length === 1) return stage[0]; const p = st(r).picks[si]; return stage.includes(p) ? p : null; }
 
 /* ---------- UI state ---------- */
@@ -605,12 +611,24 @@ function nextHTML(r) {
     if (pct < 50) warn = `<p class="warn">Only ${+pct.toFixed(1)}% of ${esc(base.n)} are ${r.g === 'F' ? 'female' : 'male'}, so you may need a few tries to get a ${r.g === 'F' ? '♀' : '♂'} one.</p>`;
     return `<div class="next catch"><h3>How to catch ${esc(base.n)}</h3><p>${esc(base.catch)}</p>${warn}</div>`;
   }
-  if (lvl >= n) {
-    const final = picked(r, n - 1, stages) || stages[n - 1][0];
-    const msg = n === 1 ? `${esc(S[final].n)} is caught. It doesn't evolve, so it's done.`
-      : S[final].mega ? `${esc(r.nick)} has reached ${esc(S[final].n)}. Every step of the line is done.`
+  const reg = r.stages.length;
+  if (lvl >= reg) {
+    const final = picked(r, reg - 1, stages) || stages[reg - 1][0];
+    if (lvl >= n && n > reg) {   // Mega ticked too
+      const m = picked(r, n - 1, stages) || stages[n - 1][0];
+      return `<div class="next done"><h3>Complete + Mega</h3><p>${esc(r.nick)} is a fully evolved ${esc(S[final].n)} and has Mega Evolved into ${esc(S[m].n)}.</p></div>`;
+    }
+    const msg = reg === 1 ? `${esc(S[final].n)} is caught.${n > reg ? '' : " It doesn't evolve, so it's done."}`
       : `${esc(r.nick)} is a fully evolved ${esc(S[final].n)}.`;
-    return `<div class="next done"><h3>Complete</h3><p>${msg}</p></div>`;
+    let extra = '';
+    if (n > reg) {   // optional Mega still to do
+      const megas = stages[n - 1];
+      extra = `<div class="opt mega-opt"><p class="ml">Optional: Mega Evolve</p>` + megas.map(id => {
+        const e = S[id].evo, who = megas.length > 1 ? `${esc(S[id].n)}: ` : '';
+        return `<p><b>${who}${esc(e.how)}</b></p>${e.tip ? `<p class="tip">${esc(e.tip)}</p>` : ''}`;
+      }).join('') + `</div>`;
+    }
+    return `<div class="next done"><h3>Complete</h3><p>${msg}</p>${extra}</div>`;
   }
   const from = S[picked(r, lvl - 1, stages) || stages[lvl - 1][0]];
   const targets = stages[lvl], mega = targets.every(id => S[id].mega);
@@ -625,7 +643,7 @@ function nextHTML(r) {
 function statusChip(r) {
   const p = phase(r);
   if (p === 'catch') return '<span class="status catch">Not caught</span>';
-  if (p === 'done') return '<span class="status done">✓ Complete</span>';
+  if (p === 'done') return '<span class="status done">✓ Complete</span>' + (megaDone(r) ? '<span class="status megachip">✓ Mega</span>' : '');
   return '';
 }
 
