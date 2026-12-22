@@ -28,6 +28,7 @@
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
+  html { overflow-anchor: none; }
   body {
     margin: 0; background: var(--bg); color: var(--ink);
     font: 15px/1.45 ui-rounded, "SF Pro Rounded", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -725,9 +726,15 @@ function toast(msg, snap) {
 }
 document.getElementById('undo').onclick = () => {
   if (!undoSnap) return;
-  state = undoSnap.state; edits = undoSnap.edits; save(); buildRows(); render();
+  state = undoSnap.state; edits = undoSnap.edits; save(); buildRows(); renderInPlace();
   document.getElementById('toast').classList.remove('show'); undoSnap = null;
 };
+// re-draw the list without moving the page (no scrolling, no browser scroll-anchoring jumps)
+function renderInPlace() {
+  const x = scrollX, y = scrollY;
+  render();
+  if (scrollX !== x || scrollY !== y) scrollTo(x, y);
+}
 function flashRow(key) {
   const el = [...document.querySelectorAll('.row')].find(e => e.dataset.row === key);
   if (!el) return;
@@ -762,11 +769,8 @@ document.getElementById('out').addEventListener('click', e => {
   if (next.lvl === 0 && !Object.keys(next.picks).length) delete state[r.key]; else state[r.key] = next;
   save();
   const nowDone = isDone(r);
-  render();
-  if (nowDone !== wasDone) {
-    toast(nowDone ? `${r.nick} is complete and moved to the bottom` : `${r.nick} moved back into the list`, snap);
-    flashRow(r.key);
-  }
+  renderInPlace();
+  if (nowDone !== wasDone) toast(nowDone ? `${r.nick} is complete and moved to Completed` : `${r.nick} moved back into the list`, snap);
   const again = [...document.querySelectorAll('.mon')].find(x => x.dataset.k === r.key && +x.dataset.s === si && +x.dataset.id === id);
   if (again && e.detail === 0) again.focus({ preventScroll: true });
 });
